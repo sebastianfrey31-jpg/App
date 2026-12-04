@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">F1 &amp; Fußball</string>
+    <string name="widget_name">F1 Countdown &amp; Live</string>
+    <string name="widget_desc">Countdown zum nächsten Rennen, während der Session Live-Ticker</string>
+    <string name="widget_bayern_name">FC Bayern</string>
+    <string name="widget_bayern_desc">Nächstes Bayern-Spiel, live mit Spielstand und Toren</string>
+</resources>
