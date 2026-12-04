@@ -46,11 +46,12 @@ jobs:
 
       - name: Bilder zur Kontrolle hochladen
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screens
-          path: app/build/screens/
-          if-no-files-found: ignore
+        run: |
+          [ -d app/build/screens ] || exit 0
+          cd app/build/screens
+          git init -q -b screens && git add -A
+          git -c user.name=ci -c user.email=ci@local commit -qm "Bilder ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screens
 
       - name: Fehler anzeigen
         if: failure()
