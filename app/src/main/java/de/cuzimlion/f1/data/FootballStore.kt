@@ -26,19 +26,36 @@ class FootballStore private constructor(private val context: Context) {
 
     private fun file(key: String) = File(dir, "$key.json")
 
+    private fun monthFiles(c: Comp) = dir.listFiles { f -> f.name.startsWith("games_${c.name}_") }.orEmpty().toList()
+
     private fun load(): FootballData = runCatching {
+        val keep = Espn.months().toSet()
         val matches = Comp.entries.flatMap { c ->
-            file("games_${c.name}").takeIf { it.exists() }?.readText()?.let { runCatching { Espn.parseScoreboard(it, c) }.getOrNull() }.orEmpty()
+            monthFiles(c).filter { it.name.removePrefix("games_${c.name}_").removeSuffix(".json") in keep }
+                .flatMap { f -> runCatching { Espn.parseScoreboard(f.readText(), c) }.getOrNull().orEmpty() }
         }
         val tables = Comp.entries.filter { it.hasTable }.mapNotNull { c ->
             file("table_${c.name}").takeIf { it.exists() }?.readText()?.let { raw ->
                 runCatching { Espn.parseStandings(raw) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { c to it }
             }
         }.toMap()
-        FootballData(sort(matches), tables, file("games_BL").takeIf { it.exists() }?.lastModified() ?: 0L)
+        FootballData(sort(matches), tables, file("fetched").takeIf { it.exists() }?.lastModified() ?: 0L)
     }.getOrDefault(FootballData())
 
     private fun sort(list: List<Match>) = list.distinctBy { it.id }.sortedWith(compareBy({ it.time }, { it.comp.ordinal }))
+
+    /** Muss dieser Monat neu geladen werden? Aktueller Monat immer, andere seltener. */
+    private fun stale(c: Comp, month: String, now: Long, force: Boolean): Boolean {
+        val f = file("games_${c.name}_$month")
+        if (!f.exists()) return true
+        val age = now - f.lastModified()
+        val cur = Espn.currentMonth(now)
+        return when {
+            month == cur -> true
+            month < cur -> age > 12 * 3_600_000L
+            else -> age > (if (force) 30 * 60_000L else 3 * 3_600_000L)
+        }
+    }
 
     /**
      * Alles neu laden. Normal höchstens alle 5 Minuten, während ein Spiel läuft alle 30 Sekunden.
@@ -52,27 +69,30 @@ class FootballStore private constructor(private val context: Context) {
         if (quick && cur.matches.isNotEmpty()) return@withLock refreshToday(cur)
         runCatching {
             val now = System.currentTimeMillis()
-            val raw = withContext(Dispatchers.IO) {
+            val months = Espn.months(now)
+            val ok = withContext(Dispatchers.IO) {
                 coroutineScope {
-                    val games = Comp.entries.associateWith { c -> async { runCatching { Net.get(Espn.scoreboardUrl(c, now)) }.getOrNull() } }
+                    val games = Comp.entries.flatMap { c -> months.filter { stale(c, it, now, force) }.map { m -> Triple(c, m, async {
+                        runCatching { Net.get(Espn.monthUrl(c, m)) }.getOrNull()
+                    }) } }
                     val tables = Comp.entries.filter { it.hasTable }.associateWith { c -> async { runCatching { Net.get(Espn.standingsUrl(c)) }.getOrNull() } }
-                    games.mapValues { it.value.await() } to tables.mapValues { it.value.await() }
+                    var any = games.isEmpty()
+                    games.forEach { (c, m, d) ->
+                        val txt = d.await() ?: return@forEach
+                        if (runCatching { Espn.parseScoreboard(txt, c) }.isSuccess) { file("games_${c.name}_$m").writeText(txt); any = true }
+                    }
+                    tables.forEach { (c, d) ->
+                        val txt = d.await() ?: return@forEach
+                        if (runCatching { Espn.parseStandings(txt) }.getOrNull().orEmpty().isNotEmpty()) { file("table_${c.name}").writeText(txt); any = true }
+                    }
+                    // Alte Monate aufräumen
+                    Comp.entries.forEach { c -> monthFiles(c).filter { it.name.removePrefix("games_${c.name}_").removeSuffix(".json") !in months }.forEach { it.delete() } }
+                    any
                 }
             }
-            val (games, tables) = raw
-            if (games.values.all { it == null }) error("Keine Verbindung")
-            val matches = Comp.entries.flatMap { c ->
-                val txt = games[c]
-                val parsed = txt?.let { runCatching { Espn.parseScoreboard(it, c) }.getOrNull() }
-                if (parsed != null) { file("games_${c.name}").writeText(txt!!); parsed }
-                else cur.matches.filter { it.comp == c } // alter Stand bleibt
-            }
-            val newTables = cur.tables.toMutableMap()
-            tables.forEach { (c, txt) ->
-                val rows = txt?.let { runCatching { Espn.parseStandings(it) }.getOrNull() }
-                if (!rows.isNullOrEmpty()) { file("table_${c.name}").writeText(txt!!); newTables[c] = rows }
-            }
-            FootballData(sort(matches), newTables, now).also { _data.value = it }
+            if (!ok) error("Keine Verbindung")
+            file("fetched").writeText(now.toString())
+            load().copy(fetchedAt = now).also { _data.value = it }
         }
     }
 

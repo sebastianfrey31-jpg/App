@@ -131,19 +131,31 @@ object Espn {
     private const val V2 = "https://site.api.espn.com/apis/v2/sports/soccer"
     private val day = DateTimeFormatter.ofPattern("yyyyMMdd")
 
-    /** Spiele von vor 3 Wochen bis in 11 Wochen (reicht über die Winterpause). */
-    fun scoreboardUrl(comp: Comp, now: Long = System.currentTimeMillis(), back: Long = 21, ahead: Long = 77): String {
+    private val monthFmt = DateTimeFormatter.ofPattern("yyyyMM")
+
+    /** Monate, die geladen werden: von vor 3 Wochen bis in 11 Wochen (reicht über die Winterpause). */
+    fun months(now: Long = System.currentTimeMillis(), back: Long = 21, ahead: Long = 77): List<String> {
         val today = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
-        return "$SITE/${comp.slug}/scoreboard?dates=${today.minusDays(back).format(day)}-${today.plusDays(ahead).format(day)}&limit=400&lang=de&region=de"
+        var m = today.minusDays(back).withDayOfMonth(1)
+        val end = today.plusDays(ahead)
+        val out = ArrayList<String>()
+        while (!m.isAfter(end)) { out += m.format(monthFmt); m = m.plusMonths(1) }
+        return out
     }
 
-    /** Nur heute (und gestern Abend) – für den schnellen Live-Abruf. */
+    fun currentMonth(now: Long = System.currentTimeMillis()): String =
+        Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate().format(monthFmt)
+
+    /** ESPN nimmt keine Datumsbereiche mehr, aber ganze Monate (yyyyMM) oder einzelne Tage. */
+    fun monthUrl(comp: Comp, month: String) = "$SITE/${comp.slug}/scoreboard?dates=$month&limit=500"
+
+    /** Nur heute – für den schnellen Live-Abruf. */
     fun todayUrl(comp: Comp, now: Long = System.currentTimeMillis()): String {
         val today: LocalDate = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
-        return "$SITE/${comp.slug}/scoreboard?dates=${today.minusDays(1).format(day)}-${today.plusDays(1).format(day)}&limit=100&lang=de&region=de"
+        return "$SITE/${comp.slug}/scoreboard?dates=${today.format(day)}"
     }
 
-    fun standingsUrl(comp: Comp) = "$V2/${comp.slug}/standings?lang=de&region=de"
+    fun standingsUrl(comp: Comp) = "$V2/${comp.slug}/standings"
 
     fun logoUrl(teamId: String, px: Int = 96) =
         "https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500/$teamId.png&h=$px&w=$px"

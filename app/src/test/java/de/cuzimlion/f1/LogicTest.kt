@@ -175,6 +175,7 @@ class LogicTest {
     fun footballNewsSources() {
         assertTrue(News.isFootball("kicker · FC Bayern"))
         assertFalse(News.isFootball("formel1.de"))
-        assertTrue(Espn.scoreboardUrl(Comp.CL, t("2026-12-04T12:00:00Z")).contains("uefa.champions/scoreboard?dates=20261113-20270219"))
+        assertEquals(listOf("202611", "202612", "202701", "202702"), Espn.months(t("2026-12-04T12:00:00Z")))
+        assertTrue(Espn.monthUrl(Comp.CL, "202612").contains("uefa.champions/scoreboard?dates=202612"))
     }
 }
