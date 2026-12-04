@@ -121,8 +121,11 @@ class ScreenshotTest {
     fun clickThroughAndShoot() {
         val store = F1Store.get(rule.activity)
         val fb = FootballStore.get(rule.activity)
-        runBlocking { store.refreshSeason(force = true); store.refreshNews(force = true); fb.refresh(force = true) }
-        File(dir, "f1-fussball-probe.txt").writeText(
+        val fbResult = runBlocking { store.refreshSeason(force = true); store.refreshNews(force = true); fb.refresh(force = true) }
+        val probes = Comp.entries.flatMap { listOf(Espn.scoreboardUrl(it), Espn.standingsUrl(it)) }.joinToString("\n") { u ->
+            u + "\n  -> " + runCatching { de.cuzimlion.f1.data.Net.get(u).let { "${it.length} Zeichen: " + it.take(160) } }.getOrElse { "FEHLER " + it }
+        }
+        File(dir, "f1-fussball-probe.txt").writeText("Ergebnis: $fbResult\n$probes\n" +
             "Spiele: ${fb.data.value.matches.size} (" + Comp.entries.joinToString { c -> c.short + " " + fb.data.value.matches.count { it.comp == c } } + ")\n" +
                 "Tabellen: " + fb.data.value.tables.map { (c, r) -> "${c.short} ${r.size}" } + "\n" +
                 "Bayern nächstes: ${fb.data.value.nextFor()}\n" +
