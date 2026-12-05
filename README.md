@@ -2,7 +2,7 @@
 
 Eigene Android-App: **Formel 1** (Countdown, Kalender, Ergebnisse, WM-Stand, Live-Timing, News, Widget) und **Fußball** mit Fokus auf den **FC Bayern** – Bundesliga, Champions League und DFB-Pokal: Spiele, Live-Ergebnisse, Tor-Meldungen, Tabellen, kicker-News und Bayern-Widget.
 
-**Download:** [Sport.apk (neueste Version)](https://github.com/sebastianfrey31-jpg/App/releases/latest/download/Sport.apk)
+**Download:** [Releases-Seite](https://github.com/sebastianfrey31-jpg/F1-Fu-ball/releases/latest) – dort **Sport.apk** antippen.
 
 Installiert sich als Update über die bisherige F1-App (Einstellungen bleiben).
 
