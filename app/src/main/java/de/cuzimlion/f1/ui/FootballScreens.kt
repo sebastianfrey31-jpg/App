@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,6 +63,10 @@ import de.cuzimlion.f1.data.FootballData
 import de.cuzimlion.f1.data.FootballStore
 import de.cuzimlion.f1.data.Logos
 import de.cuzimlion.f1.data.Match
+import de.cuzimlion.f1.data.MatchDetails
+import de.cuzimlion.f1.data.Player
+import de.cuzimlion.f1.data.Scorer
+import de.cuzimlion.f1.data.StatLine
 import de.cuzimlion.f1.data.TableRow
 import de.cuzimlion.f1.data.Team
 import kotlinx.coroutines.delay
@@ -386,15 +394,20 @@ private fun GamesView(data: FootballData, now: Long) {
 
 @Composable
 private fun TableView(data: FootballData) {
-    var comp by rememberSaveable { mutableStateOf(Comp.BL.name) }
-    val c = Comp.of(comp) ?: Comp.BL
+    // BL, CL, TBL (Torjäger BL), TCL (Torjäger CL)
+    var view by rememberSaveable { mutableStateOf("BL") }
+    val scorersOf = if (view.startsWith("T")) Comp.of(view.removePrefix("T")) else null
+    val c = Comp.of(view) ?: Comp.BL
     val rows = data.tables[c].orEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = fbPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Row(Modifier.padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Comp.entries.filter { it.hasTable }.forEach { x -> FilterChip(selected = c == x, onClick = { comp = x.name }, label = { Text(x.label) }) }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("BL" to "Bundesliga", "CL" to "CL", "TBL" to "Torjäger BL", "TCL" to "Torjäger CL").forEach { (k, l) ->
+                    FilterChip(selected = view == k, onClick = { view = k }, label = { Text(l) })
+                }
             }
         }
+        if (scorersOf != null) { item { ScorersCard(scorersOf) }; return@LazyColumn }
         if (rows.isEmpty()) item { EmptyCard("Tabelle wird geladen …") }
         else item {
             AppCard(Modifier.fillMaxWidth()) {
@@ -417,6 +430,44 @@ private fun TableView(data: FootballData) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(10.dp).background(Color(n.noteArgb!!), CircleShape))
                         Text(n.note, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = Gray.textMuted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScorersCard(comp: Comp) {
+    val context = LocalContext.current
+    val list by produceState<List<Scorer>?>(null, comp) { value = FootballStore.get(context).scorers(comp) }
+    val l = list
+    when {
+        l == null -> EmptyCard("Torjäger werden geladen …")
+        l.isEmpty() -> EmptyCard("Keine Torjäger-Daten gefunden.")
+        else -> AppCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 12.dp)) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text("#", Modifier.width(26.dp), style = MaterialTheme.typography.labelSmall, color = Gray.textFaint)
+                    Text("Spieler", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = Gray.textFaint)
+                    listOf("Sp", "Vorl.", "Tore").forEach { h ->
+                        Text(h, Modifier.width(40.dp), style = MaterialTheme.typography.labelSmall, color = Gray.textFaint, textAlign = TextAlign.End)
+                    }
+                }
+                l.take(25).forEach { p ->
+                    val me = p.teamId == Espn.BAYERN
+                    Row(
+                        Modifier.fillMaxWidth().background(if (me) BayernRed.copy(alpha = 0.16f) else Color.Transparent).padding(horizontal = 16.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${p.rank}", Modifier.width(26.dp), color = Gray.textMuted, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                        TeamLogo(Team(p.teamId, p.team, p.team, p.team, "", 0xFF949BA4), 20.dp)
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (me) FontWeight.ExtraBold else FontWeight.Normal)
+                        }
+                        Text("${p.games}", Modifier.width(40.dp), textAlign = TextAlign.End, color = Gray.textMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("${p.assists}", Modifier.width(40.dp), textAlign = TextAlign.End, color = Gray.textMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("${p.goals}", Modifier.width(40.dp), textAlign = TextAlign.End, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -453,6 +504,17 @@ fun MatchScreen(id: String) {
     val data = rememberFootball()
     val now = rememberNow()
     val m = data.match(id)
+    val context = LocalContext.current
+    var details by remember(id) { mutableStateOf<MatchDetails?>(null) }
+    LaunchedEffect(id, m?.state) {
+        val store = FootballStore.get(context)
+        while (true) {
+            val cur = store.data.value.match(id) ?: break
+            details = store.details(cur) ?: details
+            if (!cur.isLive) break
+            delay(40_000L)
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
@@ -480,6 +542,42 @@ fun MatchScreen(id: String) {
                 }
             }
         }
+        details?.stats?.takeIf { it.isNotEmpty() }?.let { stats ->
+            item {
+                AppCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SmallCaps("Statistik")
+                        stats.forEach { StatBar(it) }
+                    }
+                }
+            }
+        }
+        details?.lineups?.takeIf { it.isNotEmpty() }?.let { lineups ->
+            item {
+                AppCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallCaps("Aufstellung")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            lineups.take(2).forEach { lu ->
+                                val team = if (lu.teamId == m.away.id) m.away else m.home
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TeamLogo(team, 20.dp)
+                                        Text(lu.formation.ifBlank { team.short }, Modifier.padding(start = 6.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    lu.starters.forEach { PlayerLine(it) }
+                                    val subs = lu.bench.filter { it.subIn }
+                                    if (subs.isNotEmpty()) {
+                                        Text("Eingewechselt", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = Gray.textFaint)
+                                        subs.forEach { PlayerLine(it) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             AppCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -490,6 +588,35 @@ fun MatchScreen(id: String) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StatBar(st: StatLine) {
+    val h = st.home.filter { it.isDigit() || it == '.' }.toFloatOrNull() ?: 0f
+    val a = st.away.filter { it.isDigit() || it == '.' }.toFloatOrNull() ?: 0f
+    val share = if (h + a > 0f) h / (h + a) else 0.5f
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row {
+            Text(st.home, fontWeight = if (h > a) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodySmall)
+            Text(st.label, Modifier.weight(1f), textAlign = TextAlign.Center, color = Gray.textMuted, style = MaterialTheme.typography.bodySmall)
+            Text(st.away, fontWeight = if (a > h) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(Modifier.fillMaxWidth().height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(if (h >= a) BayernRed else Gray.textFaint, RoundedCornerShape(3.dp)))
+            Box(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)).fillMaxHeight().background(if (a > h) Color(0xFF3D6BFF) else Gray.high, RoundedCornerShape(3.dp)))
+        }
+    }
+}
+
+@Composable
+private fun PlayerLine(p: Player) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(p.jersey, Modifier.width(24.dp), color = Gray.textFaint, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
+        Text(p.name, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (p.subOut) Gray.textMuted else Gray.textSoft)
+        if (p.subOut) Text("↓", color = Color(0xFFF23F43), style = MaterialTheme.typography.labelSmall)
+        if (p.subIn) Text("↑", color = WinGreen, style = MaterialTheme.typography.labelSmall)
     }
 }
 

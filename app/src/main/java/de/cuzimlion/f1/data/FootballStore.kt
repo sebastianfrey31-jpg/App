@@ -112,6 +112,31 @@ class FootballStore private constructor(private val context: Context) {
         FootballData(sort(merged), cur.tables, now).also { _data.value = it }
     }
 
+    private val details = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MatchDetails>>()
+
+    /** Statistik und Aufstellung eines Spiels (live: alle 40 Sek. neu). */
+    suspend fun details(m: Match, force: Boolean = false): MatchDetails? {
+        val cached = details[m.id]
+        val maxAge = if (m.isLive) 40_000L else if (m.isOver) 6 * 3_600_000L else 15 * 60_000L
+        if (!force && cached != null && System.currentTimeMillis() - cached.first < maxAge) return cached.second
+        val d = withContext(Dispatchers.IO) {
+            runCatching { Espn.parseSummary(Net.get(Espn.summaryUrl(m.comp, m.id)), m.home.id) }.getOrNull()
+        } ?: return cached?.second
+        details[m.id] = System.currentTimeMillis() to d
+        return d
+    }
+
+    /** Torjäger-Liste (alle 6 Stunden neu, sonst aus der Datei). */
+    suspend fun scorers(comp: Comp, force: Boolean = false): List<Scorer> = withContext(Dispatchers.IO) {
+        val f = file("scorers_${comp.name}")
+        val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 6 * 3_600_000L
+        if (!force && fresh) runCatching { Espn.parseScorers(f.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+        val txt = runCatching { Net.get(Espn.leadersUrl(comp)) }.getOrNull()
+        val parsed = txt?.let { runCatching { Espn.parseScorers(it) }.getOrNull() }.orEmpty()
+        if (parsed.isNotEmpty()) { f.writeText(txt!!); parsed }
+        else runCatching { Espn.parseScorers(f.readText()) }.getOrNull().orEmpty()
+    }
+
     /** Nur für Tests: Daten direkt setzen. */
     fun setForTest(d: FootballData) { _data.value = d }
 

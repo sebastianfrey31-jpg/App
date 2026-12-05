@@ -125,6 +125,16 @@ data class FootballData(
     fun rankOf(teamId: String = Espn.BAYERN, comp: Comp = Comp.BL) = tables[comp]?.firstOrNull { it.team.id == teamId }
 }
 
+data class StatLine(val label: String, val home: String, val away: String)
+
+data class Player(val name: String, val jersey: String, val pos: String, val subIn: Boolean, val subOut: Boolean)
+
+data class Lineup(val teamId: String, val formation: String, val starters: List<Player>, val bench: List<Player>)
+
+data class MatchDetails(val stats: List<StatLine>, val lineups: List<Lineup>)
+
+data class Scorer(val rank: Int, val name: String, val teamId: String, val team: String, val goals: Int, val games: Int, val assists: Int)
+
 object Espn {
     const val BAYERN = "132"
     private const val SITE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
@@ -153,6 +163,76 @@ object Espn {
     fun todayUrl(comp: Comp, now: Long = System.currentTimeMillis()): String {
         val today: LocalDate = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
         return "$SITE/${comp.slug}/scoreboard?dates=${today.format(day)}"
+    }
+
+    fun summaryUrl(comp: Comp, id: String) = "$SITE/${comp.slug}/summary?event=$id"
+
+    fun leadersUrl(comp: Comp) = "$SITE/${comp.slug}/statistics"
+
+    // ---------------- Spiel-Details ----------------
+
+    private val statOrder = listOf(
+        "possessionPct" to "Ballbesitz", "totalShots" to "Schüsse", "shotsOnTarget" to "Aufs Tor",
+        "wonCorners" to "Ecken", "accuratePasses" to "Angekommene Pässe", "foulsCommitted" to "Fouls",
+        "yellowCards" to "Gelbe Karten", "redCards" to "Rote Karten", "offsides" to "Abseits", "saves" to "Paraden",
+    )
+
+    fun parseSummary(json: String, homeId: String): MatchDetails {
+        val root = JSONObject(json)
+        val teams = root.optJSONObject("boxscore")?.optJSONArray("teams")?.objects().orEmpty()
+        fun statsOf(t: JSONObject?) = t?.optJSONArray("statistics")?.objects().orEmpty().associate { it.optString("name") to it.optString("displayValue") }
+        val home = statsOf(teams.firstOrNull { it.optJSONObject("team")?.optString("id") == homeId } ?: teams.getOrNull(0))
+        val away = statsOf(teams.firstOrNull { it.optJSONObject("team")?.optString("id") != homeId } ?: teams.getOrNull(1))
+        // Vor dem Spiel liefert ESPN Saisonwerte – die zeigen wir nicht als Spielstatistik
+        val stats = if ("possessionPct" !in home && "totalShots" !in home) emptyList() else statOrder.mapNotNull { (k, l) ->
+            val h = home[k]; val a = away[k]
+            if (h == null || a == null) null else StatLine(l, if (k == "possessionPct") "$h %" else h, if (k == "possessionPct") "$a %" else a)
+        }
+        val lineups = root.optJSONArray("rosters")?.objects().orEmpty().mapNotNull { r ->
+            val players = r.optJSONArray("roster")?.objects().orEmpty().map { p ->
+                val a = p.optJSONObject("athlete")
+                Player(
+                    name = a?.optString("shortName").orEmpty().ifBlank { a?.optString("displayName").orEmpty() },
+                    jersey = p.optString("jersey").ifBlank { a?.optString("jersey").orEmpty() },
+                    pos = p.optJSONObject("position")?.optString("abbreviation").orEmpty(),
+                    subIn = p.optBoolean("subbedIn"),
+                    subOut = p.optBoolean("subbedOut"),
+                ) to p.optBoolean("starter")
+            }
+            if (players.isEmpty()) null else Lineup(
+                teamId = r.optJSONObject("team")?.optString("id").orEmpty(),
+                formation = r.optString("formation"),
+                starters = players.filter { it.second }.map { it.first },
+                bench = players.filter { !it.second }.map { it.first },
+            )
+        }.sortedBy { if (it.teamId == homeId) 0 else 1 }
+        return MatchDetails(stats, lineups)
+    }
+
+    // ---------------- Torjäger ----------------
+
+    fun parseScorers(json: String): List<Scorer> {
+        val cats = JSONObject(json).optJSONArray("stats")?.objects().orEmpty()
+        val goals = cats.firstOrNull { it.optString("name") == "goalsLeaders" } ?: return emptyList()
+        val list = goals.optJSONArray("leaders")?.objects().orEmpty().mapNotNull { l ->
+            val a = l.optJSONObject("athlete") ?: return@mapNotNull null
+            val team = a.optJSONObject("team")
+            val short = l.optString("shortDisplayValue")
+            fun grab(key: String) = Regex("$key: ?(\\d+)").find(short)?.groupValues?.get(1)?.toIntOrNull()
+            val stats = a.optJSONArray("statistics")?.objects().orEmpty().associate { it.optString("name") to it.optString("value").toDoubleOrNull()?.toInt() }
+            Scorer(
+                rank = 0,
+                name = a.optString("displayName"),
+                teamId = team?.optString("id").orEmpty(),
+                team = team?.optString("abbreviation").orEmpty().let { if (team?.optString("id") == BAYERN) "FCB" else it },
+                goals = l.optString("value").toDoubleOrNull()?.toInt() ?: grab("G") ?: 0,
+                games = stats["appearances"] ?: grab("M") ?: 0,
+                assists = stats["goalAssists"] ?: grab("A") ?: 0,
+            )
+        }.sortedByDescending { it.goals }
+        // Gleiche Toranzahl = gleicher Platz
+        return list.mapIndexed { i, s -> s.copy(rank = if (i > 0 && list[i - 1].goals == s.goals) -1 else i + 1) }
+            .let { l -> var last = 1; l.map { if (it.rank == -1) it.copy(rank = last) else { last = it.rank; it } } }
     }
 
     fun standingsUrl(comp: Comp) = "$V2/${comp.slug}/standings"

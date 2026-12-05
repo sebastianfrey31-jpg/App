@@ -101,7 +101,8 @@ private fun Content(context: Context, data: FootballData, m: Match?, logos: Map<
                     Text("FC BAYERN", style = st(B.red, 12, FontWeight.Bold))
                     Text(if (data.matches.isEmpty()) "Öffne die App einmal zum Laden" else "Kein Spiel in Sicht", style = st(B.text, 13, FontWeight.Bold))
                 }
-            } else MatchContent(data, m, logos, now, size)
+            } else if (size.width.value >= 250) WideContent(data, m, logos, now, size)
+            else MatchContent(data, m, logos, now, size)
         }
     }
 }
@@ -186,6 +187,72 @@ private fun MatchContent(data: FootballData, m: Match, logos: Map<String, Bitmap
                     val opp = if (g.home.id == Espn.BAYERN) g.away.abbr else "@" + g.home.abbr
                     Row(GlanceModifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(opp, style = st(B.text, 11, FontWeight.Bold), modifier = GlanceModifier.width(46.dp), maxLines = 1)
+                        Text(g.comp.short, style = st(B.faint, 10), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+                        Text(Fmt.date(g.time), style = st(B.faint, 11), maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 4×2: links das Spiel, rechts Tore (live) bzw. Form, Tabellenplatz und nächste Spiele. */
+@Composable
+private fun WideContent(data: FootballData, m: Match, logos: Map<String, Bitmap?>, now: Long, size: DpSize) {
+    val h = size.height.value
+    Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        // Links: Spiel
+        Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (m.isLive) "● LIVE" else "FC BAYERN", style = st(if (m.isLive) B.live else B.red, 11, FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
+                Text(m.comp.short.uppercase(), style = st(B.faint, 10, FontWeight.Bold))
+            }
+            Spacer(GlanceModifier.height(if (h > 150) 10.dp else 4.dp))
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) { Logo(m, true, logos, 40) }
+                Text(if (m.hasScore) m.score else Fmt.time(m.time), style = st(B.text, if (m.hasScore) 26 else 22, FontWeight.Bold, TextAlign.Center))
+                Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) { Logo(m, false, logos, 40) }
+            }
+            Spacer(GlanceModifier.height(4.dp))
+            Text("${m.home.abbr} – ${m.away.abbr}", style = st(B.muted, 12, FontWeight.Bold, TextAlign.Center), modifier = GlanceModifier.fillMaxWidth())
+            val sub = when {
+                m.isLive -> m.liveLabel
+                m.isOver -> "Endstand"
+                else -> "${de.cuzimlion.f1.ui.FbFmt.when_(m.time, now).substringBefore(" ·")} · in ${Fmt.countdown(m.time, now)}"
+            }
+            Text(sub, style = st(if (m.isLive) B.live else B.faint, 11, FontWeight.Medium, TextAlign.Center), modifier = GlanceModifier.fillMaxWidth(), maxLines = 1)
+        }
+        Spacer(GlanceModifier.width(12.dp))
+        Box(GlanceModifier.width(1.dp).height((h - 40).coerceAtLeast(40f).dp).background(Color(0x33FFFFFF))) {}
+        Spacer(GlanceModifier.width(12.dp))
+        // Rechts
+        Column(GlanceModifier.defaultWeight()) {
+            val rowsFit = ((h - 30) / 18).toInt().coerceIn(2, 8)
+            if (m.isLive || (m.isOver && m.events.isNotEmpty())) {
+                Text("TORE", style = st(B.faint, 10, FontWeight.Bold))
+                Spacer(GlanceModifier.height(4.dp))
+                if (m.events.isEmpty()) Text("Noch keine Tore", style = st(B.muted, 11))
+                m.events.takeLast(rowsFit).forEach { e ->
+                    val abbr = if (e.teamId == m.home.id) m.home.abbr else m.away.abbr
+                    Text("${e.minute} $abbr ${e.player}${if (e.kind == "red") " 🟥" else ""}", style = st(B.muted, 11), maxLines = 1)
+                }
+            } else {
+                val last = data.lastFor().take(5).reversed()
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    last.forEach { g ->
+                        val r = g.resultFor(Espn.BAYERN) ?: return@forEach
+                        Box(GlanceModifier.size(16.dp).cornerRadius(4.dp).background(when (r) { 'S' -> B.win; 'N' -> B.loss; else -> B.draw }),
+                            contentAlignment = Alignment.Center) { Text(r.toString(), style = st(Color.White, 9, FontWeight.Bold, TextAlign.Center)) }
+                        Spacer(GlanceModifier.width(2.dp))
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    data.rankOf()?.let { Text("BL ${it.rank}.", style = st(B.text, 12, FontWeight.Bold)) }
+                }
+                Spacer(GlanceModifier.height(6.dp))
+                data.team().filter { !it.isOver && it.id != m.id }.take(rowsFit - 1).forEach { g ->
+                    val opp = if (g.home.id == Espn.BAYERN) g.away.abbr else "@" + g.home.abbr
+                    Row(GlanceModifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(opp, style = st(B.text, 11, FontWeight.Bold), modifier = GlanceModifier.width(44.dp), maxLines = 1)
                         Text(g.comp.short, style = st(B.faint, 10), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
                         Text(Fmt.date(g.time), style = st(B.faint, 11), maxLines = 1)
                     }

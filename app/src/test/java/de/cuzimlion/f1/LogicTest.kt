@@ -178,4 +178,34 @@ class LogicTest {
         assertEquals(listOf("202611", "202612", "202701", "202702"), Espn.months(t("2026-12-04T12:00:00Z")))
         assertTrue(Espn.monthUrl(Comp.CL, "202612").contains("uefa.champions/scoreboard?dates=202612"))
     }
+
+    @Test
+    fun matchDetailsAndScorers() {
+        val summary = """{"boxscore":{"teams":[
+          {"team":{"id":"3307"},"statistics":[{"name":"possessionPct","displayValue":"35.2"},{"name":"totalShots","displayValue":"6"}]},
+          {"team":{"id":"132"},"statistics":[{"name":"possessionPct","displayValue":"64.8"},{"name":"totalShots","displayValue":"21"}]}]},
+          "rosters":[{"team":{"id":"132"},"formation":"4-2-3-1","roster":[
+            {"starter":true,"jersey":"1","athlete":{"displayName":"Manuel Neuer","shortName":"M. Neuer"},"position":{"abbreviation":"G"}},
+            {"starter":false,"subbedIn":true,"jersey":"42","athlete":{"displayName":"Lennart Karl"}}]}]}"""
+        val d = Espn.parseSummary(summary, "132")
+        assertEquals(listOf("Ballbesitz", "Schüsse"), d.stats.map { it.label })
+        assertEquals("64.8 %", d.stats[0].home)
+        assertEquals("6", d.stats[1].away)
+        assertEquals("4-2-3-1", d.lineups[0].formation)
+        assertEquals("M. Neuer", d.lineups[0].starters[0].name)
+        assertTrue(d.lineups[0].bench[0].subIn)
+        // Vor dem Spiel (nur Saisonwerte) keine Statistik
+        assertTrue(Espn.parseSummary("""{"boxscore":{"teams":[{"team":{"id":"132"},"statistics":[{"name":"totalGoals","displayValue":"30"}]}]}}""", "132").stats.isEmpty())
+
+        val leaders = """{"stats":[{"name":"goalsLeaders","leaders":[
+          {"value":9.0,"shortDisplayValue":"M: 9, G: 9: A: 0","athlete":{"displayName":"Niclas Füllkrug","team":{"id":"137","abbreviation":"SVW"}}},
+          {"value":12.0,"shortDisplayValue":"M: 11, G: 12: A: 3","athlete":{"displayName":"Harry Kane","team":{"id":"132","abbreviation":"MUN"},"statistics":[{"name":"appearances","value":11},{"name":"goalAssists","value":3}]}},
+          {"value":9.0,"shortDisplayValue":"M: 10, G: 9: A: 2","athlete":{"displayName":"Deniz Undav","team":{"id":"134","abbreviation":"VFB"}}}]}]}"""
+        val sc = Espn.parseScorers(leaders)
+        assertEquals("Harry Kane", sc[0].name)
+        assertEquals("FCB", sc[0].team)
+        assertEquals(listOf(1, 2, 2), sc.map { it.rank })
+        assertEquals(10, sc[2].games)
+        assertEquals(2, sc[2].assists)
+    }
 }

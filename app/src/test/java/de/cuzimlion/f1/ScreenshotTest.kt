@@ -12,6 +12,9 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.compose
@@ -175,12 +178,16 @@ class ScreenshotTest {
         clickDesc("Fußball"); waitFor("Letzte Spiele", 10_000); shot("a1-fussball-bayern")
         clickText("Spiele"); shot("a2-fussball-spiele")
         clickText("Tabelle"); waitFor("Pkt", 5_000); shot("a3-fussball-tabelle")
-        clickText("Champions League"); shot("a4-fussball-cl")
+        clickText("CL"); shot("a4-fussball-cl")
+        clickText("Torjäger BL"); waitFor("Spieler", 15_000); shot("a6-torjaeger")
         clickText("Bayern")
         fb.data.value.lastFor().firstOrNull()?.let { m ->
             val opp = if (m.home.id == Espn.BAYERN) m.away.short else m.home.short
             rule.onAllNodesWithText(opp).onFirst().performClick(); rule.waitForIdle()
+            waitFor("Statistik", 15_000)
             shot("a5-spiel")
+            rule.onRoot().performTouchInput { swipeUp() }; rule.waitForIdle(); shot("a5b-spiel-statistik")
+            rule.onRoot().performTouchInput { swipeUp() }; rule.waitForIdle(); shot("a5c-spiel-aufstellung")
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             rule.waitForIdle()
         }
@@ -199,12 +206,12 @@ class ScreenshotTest {
 
         bayernWidgetShot("b1-widget-bayern", 150, 150)
         bayernWidgetShot("b2-widget-bayern-hoch", 150, 300)
-        bayernWidgetShot("b3-widget-bayern-breit", 330, 190)
+        bayernWidgetShot("b3-widget-bayern-4x2", 330, 160)
         // Beispiel: Bayern spielt gerade
         val sample = Espn.parseScoreboard(FootballSamples.scoreboard, Comp.BL)
         val liveGame = sample[1].copy(time = System.currentTimeMillis() - 67 * 60_000L, events = sample[0].events.take(2))
         fb.setForTest(fb.data.value.copy(matches = fb.data.value.matches + liveGame))
-        bayernWidgetShot("b4-widget-bayern-live", 150, 300)
+        bayernWidgetShot("b4-widget-bayern-live", 330, 160)
         clickDesc("Start"); shot("b5-start-bayern-live")
     }
 }
